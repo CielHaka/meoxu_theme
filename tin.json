@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "2026-12-github-auto-update",
+      "target": "all",
+      "title": "Hệ thống tự động cập nhật & Chống lag chat dài đã sẵn sàng!",
+      "body": "Chào mọi người! Từ bản này cả 3 theme của @Mèo-xù đã hỗ trợ:\n• Tự động cập nhật trực tiếp qua GitHub (không cần tải tay mỗi lần sửa lỗi).\n• Đóng băng System Prompt lớn + Turbo Render + Tự gọn tin cũ khi chat dài.\n• Nhận thông báo mới trực tiếp từ tác giả ngay trong theme (có thể tắt ở Cài đặt → Tiện ích).",
+      "date": "2026-12-10",
+      "until": "2027-06-30",
+      "url": "https://github.com/CielHaka/meoxu_theme",
+      "linkLabel": "Xem kho GitHub ↗"
+    }
+  ]
+}
