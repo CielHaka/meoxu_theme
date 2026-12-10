@@ -2,7 +2,7 @@
 // @name         📖 Grimoire Classic VN: Gothic · Y2K · Astral
 // @author       @Mèo-xù
 // @namespace    https://aistudio.google.com/
-// @version      2.4.0
+// @version      2.4.1
 // @updateURL    https://raw.githubusercontent.com/CielHaka/meoxu_theme/main/grimoire.user.js
 // @downloadURL  https://raw.githubusercontent.com/CielHaka/meoxu_theme/main/grimoire.user.js
 // @description  Theme đọc truyện liền mạch trên Google AI Studio: Hộp điều khiển 4x4, Đọc truyện (Zen), Chống lag đường dài (Turbo Render + Đóng băng SysPrompt + Gọn luồng tự động), Giữ phiên PiP, Xuất sách PDF/EPUB, Tin từ tác giả & Tự động cập nhật GitHub. (by @Mèo-xù)
@@ -31,7 +31,7 @@
   const LS_CMDS = 'grim_cmds_v22';
   const LS_AV = 'picoY2K_av_v20';
   const LS_BG = 'grimoireVN_bg_v10';
-  const APP_VER = '2.4.0';
+  const APP_VER = '2.4.1';
   const GRIM_AUTHOR = '@Mèo-xù';
   const GRIM_CMD_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1RaDQn2xk8Ul4z2HOeBgCkSRDQPwQ60UWaoMbwSCI3Lc/edit?gid=0#gid=0';
   const THEME_ID = 'grimoire';
@@ -609,17 +609,17 @@
     const dimLayer = `linear-gradient(rgba(0,0,0,${dim}), rgba(0,0,0,${dim}))`;
 
     if (CUSTOM_BG) {
-      return { img: `${wash}, ${dimLayer}, url("${CUSTOM_BG}")`, size: 'cover', pos: 'center center', rep: 'no-repeat' };
+      return { img: `${dimLayer}, url("${CUSTOM_BG}")`, size: 'cover', pos: 'center center', rep: 'no-repeat' };
     }
     const preset = PRESET_BGS[CFG.bgPreset];
     if (preset && preset.img) {
       if (CFG.bgPreset === 'pastel_grid') {
-        return { img: `${wash}, ${dimLayer}, ${preset.img}`, size: 'auto, auto, 22px 22px, 22px 22px, 100% 100%', pos: '0 0', rep: 'repeat, repeat, repeat, repeat, no-repeat' };
+        return { img: `${dimLayer}, ${preset.img}`, size: 'auto, 22px 22px, 22px 22px, 100% 100%', pos: '0 0', rep: 'repeat, repeat, repeat, no-repeat' };
       }
       if (CFG.bgPreset === 'astral_chart') {
-        return { img: `${wash}, ${dimLayer}, ${preset.img}`, size: 'auto, auto, 240px 240px', pos: 'center center', rep: 'repeat' };
+        return { img: `${dimLayer}, ${preset.img}`, size: 'auto, 240px 240px', pos: 'center center', rep: 'repeat' };
       }
-      return { img: `${wash}, ${dimLayer}, ${preset.img}`, size: 'cover', pos: 'center center', rep: 'no-repeat' };
+      return { img: `${dimLayer}, ${preset.img}`, size: 'cover', pos: 'center center', rep: 'no-repeat' };
     }
     const patMap = { grid: [svg.patGrid, '24px 24px'], lined: [svg.patLined, '100% 26px'], dots: [svg.patDots, '20px 20px'], plain: ['none', 'auto'] };
     const [pImg, pSize] = patMap[CFG.bgPattern] || patMap.plain;
@@ -4997,6 +4997,27 @@
   let lastScrollTs = 0, lastTypeTs = 0, lastChromeTs = 0, lastLibTs = 0, lastPathScanned = '';
   const flattenedTurnSet = new WeakSet();
 
+  function isTurnContentStyled(t) {
+    const nodes = t.querySelectorAll('ms-text-chunk, ms-cmark-node');
+    let hasBody = false;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.closest(THOUGHT_ALL_SEL) || n.closest('[data-pico]')) continue;
+      hasBody = true;
+      if (n.dataset.grimStyled !== '1') return false;
+    }
+    return hasBody;
+  }
+
+  function markTurnContentStyled(t) {
+    const nodes = t.querySelectorAll('ms-text-chunk, ms-cmark-node');
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.closest(THOUGHT_ALL_SEL) || n.closest('[data-pico]')) continue;
+      n.dataset.grimStyled = '1';
+    }
+  }
+
   function scanPage(force = false) {
     if (document.hidden || thBusy) return;
     const now = Date.now();
@@ -5079,14 +5100,15 @@
     ensureMobileScrubber();
 
     const viewH = window.innerHeight || 800;
-    let wrapBudget = 3; // Tối đa 3 lượt mới mỗi nhịp để không bao giờ gây khựng khi cuộn qua chat dài
+    let wrapBudget = 8; // Đủ để bọc mượt mọi lượt vừa cuộn tới khi lướt lên/xuống
     for (let i = 0; i < turns.length; i++) {
       const t = turns[i];
       const isLast = (i === turns.length - 1);
-      if (!isLast && styledTurnSet.has(t)) continue;
+      if (!isLast && isTurnContentStyled(t)) continue;
 
       const r = t.getBoundingClientRect();
-      if (!isLast && (r.bottom < -400 || r.top > viewH + 400)) continue;
+      if (!isLast && (r.bottom < -500 || r.top > viewH + 500)) continue;
+      if (!isLast && !hasNativeTurnRendered(t)) continue;
 
       const info = classifyTurn(t);
       syncTurnSpeaker(t, info.isUser, P, svg);
@@ -5099,12 +5121,14 @@
       const curLen = isLast ? (t.textContent || '').length : 0;
       const lastStyledLen = isLast ? (styledLenMap.get(t) || -1) : -1;
       const safeToWrap = !isLast || (!generating && hasTurnStoppedGrowing(t));
-      if (safeToWrap && (!styledTurnSet.has(t) || (isLast && curLen !== lastStyledLen))) {
+      const needWrap = !isTurnContentStyled(t) || (isLast && curLen !== lastStyledLen);
+      if (safeToWrap && needWrap) {
         if (!isLast && wrapBudget <= 0) continue;
         wrapBudget--;
         wrapQuotesInContainer(t, P);
         traverseAndStyleElements(t, P, true);
         styledTurnSet.add(t);
+        markTurnContentStyled(t);
         if (isLast) {
           styledLenMap.set(t, (t.textContent || '').length);
           pendingFinishStyle = false;
@@ -7553,7 +7577,7 @@ p{text-indent:1.2em;margin:0 0 .85em;text-align:justify}
       lastScrollTs = Date.now();
       bumpDomGen();
       clearTimeout(refoldTm);
-      refoldTm = setTimeout(checkAntiLagAutoRefold, 350);
+      refoldTm = setTimeout(() => { checkAntiLagAutoRefold(); scanPage(true); }, 360);
     }, { capture: true, passive: true });
     window.addEventListener('resize', () => { bumpDomGen(); updateVNPromptCast(); }, { passive: true });
     document.addEventListener('input', () => { lastTypeTs = Date.now(); bumpDomGen(); }, true);

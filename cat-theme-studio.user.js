@@ -2,7 +2,7 @@
 // @name         🐱 Cat Theme Studio
 // @author       @Mèo-xù
 // @namespace    https://aistudio.google.com/
-// @version      1.9.0
+// @version      1.9.1
 // @updateURL    https://raw.githubusercontent.com/CielHaka/meoxu_theme/main/cat-theme-studio.user.js
 // @downloadURL  https://raw.githubusercontent.com/CielHaka/meoxu_theme/main/cat-theme-studio.user.js
 // @description  Cat Theme Studio trên Google AI Studio: 10 Theme 3D/Y2K/Cute, Studio bo tròn nổi gradient, Chống lag đường dài (Turbo Render + Đóng băng SysPrompt + Gọn luồng tự động), PiP Mèo vẽ tranh, Xuất sách PDF/EPUB, Tin từ tác giả & Tự động cập nhật GitHub. (by @Mèo-xù)
@@ -31,7 +31,7 @@
   const LS_CMDS = 'catThemeStudio_cmds_v10';
   const LS_AV = 'catThemeStudio_av_v10';
   const LS_BG = 'catThemeStudio_bg_v10';
-  const APP_VER = '1.9.0';
+  const APP_VER = '1.9.1';
   const GRIM_AUTHOR = '@Mèo-xù';
   const GRIM_CMD_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1RaDQn2xk8Ul4z2HOeBgCkSRDQPwQ60UWaoMbwSCI3Lc/edit?gid=0#gid=0';
   const THEME_ID = 'cat';
@@ -413,6 +413,13 @@
   const saveCfg = () => Store.set(LS_CFG, CFG);
   const saveCmds = () => Store.set(LS_CMDS, OOC_CMDS);
   const saveBg = dataUrl => { CUSTOM_BG = dataUrl || ''; Store.set(LS_BG, CUSTOM_BG); };
+  const normImgUrl = raw => {
+    const s = String(raw || '').trim();
+    if (!s || /^javascript:/i.test(s)) return '';
+    if (/^(https?:\/\/|data:image\/)/i.test(s)) return s.replace(/"/g, '%22');
+    if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(s)) return ('https://' + s).replace(/"/g, '%22');
+    return '';
+  };
 
   // ==================== 7. TÍNH TOÁN BẢNG MÀU TƯƠNG PHẢN CAO ====================
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -5432,6 +5439,27 @@
   let lastScrollTs = 0, lastTypeTs = 0, lastChromeTs = 0, lastLibTs = 0, lastPathScanned = '';
   const flattenedTurnSet = new WeakSet();
 
+  function isTurnContentStyled(t) {
+    const nodes = t.querySelectorAll('ms-text-chunk, ms-cmark-node');
+    let hasBody = false;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.closest(THOUGHT_ALL_SEL) || n.closest('[data-pico]')) continue;
+      hasBody = true;
+      if (n.dataset.grimStyled !== '1') return false;
+    }
+    return hasBody;
+  }
+
+  function markTurnContentStyled(t) {
+    const nodes = t.querySelectorAll('ms-text-chunk, ms-cmark-node');
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.closest(THOUGHT_ALL_SEL) || n.closest('[data-pico]')) continue;
+      n.dataset.grimStyled = '1';
+    }
+  }
+
   function scanPage(force = false) {
     if (document.hidden || thBusy) return;
     const now = Date.now();
@@ -5515,14 +5543,15 @@
     for (let k = 0; k < turns.length; k++) unclipTurnHost(turns[k]);
 
     const viewH = window.innerHeight || 800;
-    let wrapBudget = 3; // Tối đa 3 lượt mới mỗi nhịp để không bao giờ gây khựng khi cuộn qua chat dài
+    let wrapBudget = 8; // Đủ để bọc mượt mọi lượt vừa cuộn tới khi lướt lên/xuống
     for (let i = 0; i < turns.length; i++) {
       const t = turns[i];
       const isLast = (i === turns.length - 1);
-      if (!isLast && styledTurnSet.has(t)) continue;
+      if (!isLast && isTurnContentStyled(t)) continue;
 
       const r = t.getBoundingClientRect();
-      if (!isLast && (r.bottom < -400 || r.top > viewH + 400)) continue;
+      if (!isLast && (r.bottom < -500 || r.top > viewH + 500)) continue;
+      if (!isLast && !hasNativeTurnRendered(t)) continue;
 
       const info = classifyTurn(t);
       syncTurnSpeaker(t, info.isUser, P, svg);
@@ -5535,12 +5564,14 @@
       const curLen = isLast ? (t.textContent || '').length : 0;
       const lastStyledLen = isLast ? (styledLenMap.get(t) || -1) : -1;
       const safeToWrap = !isLast || (!generating && hasTurnStoppedGrowing(t));
-      if (safeToWrap && (!styledTurnSet.has(t) || (isLast && curLen !== lastStyledLen))) {
+      const needWrap = !isTurnContentStyled(t) || (isLast && curLen !== lastStyledLen);
+      if (safeToWrap && needWrap) {
         if (!isLast && wrapBudget <= 0) continue;
         wrapBudget--;
         wrapQuotesInContainer(t, P);
         traverseAndStyleElements(t, P, true);
         styledTurnSet.add(t);
+        markTurnContentStyled(t);
         if (isLast) {
           styledLenMap.set(t, (t.textContent || '').length);
           pendingFinishStyle = false;
@@ -7249,6 +7280,26 @@ p{text-indent:1.2em;margin:0 0 .85em;text-align:justify}
             h('button', { className: 'grim-btn' + (CUSTOM_BG ? ' on' : ''), type: 'button', textContent: CUSTOM_BG ? '✓ Đang dùng ảnh máy (Đổi ảnh...)' : '📁 Tải ảnh nền từ máy...', on: { click: () => bgFileInp.click() } }),
             h('button', { className: 'grim-btn', type: 'button', textContent: '🗑️ Xóa ảnh', on: { click: () => { saveBg(''); refreshAll(); renderPage(); } } })
           ),
+          (() => {
+            const bgUrlInp = h('input', {
+              className: 'grim-input',
+              placeholder: '🔗 Hoặc dán link ảnh nền (URL)...',
+              value: /^https?:\/\//i.test(CUSTOM_BG) ? CUSTOM_BG : '',
+              on: { keydown: e => { if (e.key === 'Enter') applyBgUrl(); } }
+            });
+            const applyBgUrl = () => {
+              const u = normImgUrl(bgUrlInp.value);
+              if (!u) { showToast('⚠️ Link ảnh không hợp lệ (cần bắt đầu bằng https://...)'); return; }
+              saveBg(u);
+              if (CFG.opacity > 0.85) { CFG.opacity = 0.72; saveCfg(); }
+              refreshAll(); renderPage();
+              showToast('✓ Đã đặt ảnh nền bằng link!');
+            };
+            return h('div', { style: 'display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:8px;' },
+              bgUrlInp,
+              h('button', { className: 'grim-btn on', type: 'button', textContent: '🔗 Áp dụng', on: { click: applyBgUrl } })
+            );
+          })(),
           h('div', { style: 'margin-bottom:8px;' },
             h('select', {
               className: 'grim-select',
@@ -7309,8 +7360,23 @@ p{text-indent:1.2em;margin:0 0 .85em;text-align:justify}
           return h('div', { className: 'grim-av-box' },
             circle,
             h('div', { style: 'font-family:var(--font-code);font-size:10.5px;font-weight:700;' }, label),
-            h('div', { style: 'display:flex;gap:4px;' },
+            h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap;justify-content:center;' },
               h('button', { className: 'grim-btn', type: 'button', textContent: 'Chọn ảnh', on: { click: () => fileInp.click() } }),
+              h('button', {
+                className: 'grim-btn', type: 'button', textContent: '🔗 Link',
+                on: {
+                  click: () => {
+                    const cur = /^https?:\/\//i.test(effUrl || '') ? effUrl : '';
+                    const raw = prompt(`Dán link ảnh cho ${label} (URL https://...):`, cur);
+                    if (raw === null) return;
+                    const u = normImgUrl(raw);
+                    if (!u) { showToast('⚠️ Link ảnh không hợp lệ!'); return; }
+                    setSessionAvatar(role, u);
+                    renderPage();
+                    showToast(`✓ Đã cập nhật ${label} bằng link!`);
+                  }
+                }
+              }),
               h('button', { className: 'grim-btn', type: 'button', textContent: 'Xóa', on: { click: () => { setSessionAvatar(role, ''); if (AV_DEF[role]) { AV_DEF[role] = ''; Store.set('catStudio_av_def', AV_DEF); } refreshAll(); updateVNPromptCast(); renderPage(); } } })
             ),
             h('label', { style: 'display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;' }, chkDefAv, h('span', {}, 'Làm mặc định')),
@@ -8007,7 +8073,7 @@ p{text-indent:1.2em;margin:0 0 .85em;text-align:justify}
       lastScrollTs = Date.now();
       bumpDomGen();
       clearTimeout(refoldTm);
-      refoldTm = setTimeout(checkAntiLagAutoRefold, 350);
+      refoldTm = setTimeout(() => { checkAntiLagAutoRefold(); scanPage(true); }, 360);
     }, { capture: true, passive: true });
     window.addEventListener('resize', () => { bumpDomGen(); updateVNPromptCast(); }, { passive: true });
     document.addEventListener('input', () => { lastTypeTs = Date.now(); bumpDomGen(); }, true);
